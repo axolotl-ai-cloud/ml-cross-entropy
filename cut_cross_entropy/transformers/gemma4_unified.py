@@ -190,6 +190,7 @@ def cce_forward_multimodal(
         hidden_states=outputs.hidden_states,
         attentions=outputs.attentions,
         image_outputs=outputs.image_outputs,
+        audio_outputs=outputs.audio_outputs,
         shared_kv_states=outputs.shared_kv_states,
     )
 
