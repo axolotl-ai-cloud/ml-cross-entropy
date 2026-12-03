@@ -25,7 +25,7 @@ linear-cross-entropy using `torch.compile`. This implementation will be set to t
 
 **Installation**
 ```bash
-pip install "cut-cross-entropy @ git+https://github.com/apple/ml-cross-entropy.git"
+pip install axolotl-cut-cross-entropy
 ```
 
 **Usage**
@@ -244,7 +244,7 @@ This is a very general and encompasses vision models, contrastive losses, e.g. C
 
 Install cut-cross-entropy with transformers dependencies
 ```bash
-pip install "cut-cross-entropy[transformers] @ git+https://github.com/apple/ml-cross-entropy.git"
+pip install "axolotl-cut-cross-entropy[transformers]"
 ```
 
 **Usage**
@@ -338,7 +338,7 @@ We provide a training in `training/train.py`.
 
 **Installation**
 ```bash
-pip install "cut-cross-entropy[all] @ git+https://github.com/apple/ml-cross-entropy.git"
+pip install "axolotl-cut-cross-entropy[all]"
 ```
 
 **Training**
