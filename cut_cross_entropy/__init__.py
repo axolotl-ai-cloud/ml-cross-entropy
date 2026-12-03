@@ -16,4 +16,7 @@ __all__ = [
 ]
 
 
-__version__ = "25.5.2"
+try:
+    from cut_cross_entropy._version import __version__
+except ImportError:  # running from a source tree that was never built or installed
+    __version__ = "0.0.0+unknown"

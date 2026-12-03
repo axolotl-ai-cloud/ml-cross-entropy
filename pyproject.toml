@@ -1,5 +1,5 @@
 [project]
-name = "cut-cross-entropy"
+name = "axolotl-cut-cross-entropy"
 dynamic = ["version"]
 readme = "README.md"
 description = "Code for cut cross entropy, a memory efficient implementation of linear-cross-entropy loss."
@@ -21,7 +21,7 @@ transformers = [
 ]
 
 all = [
-    "cut-cross-entropy[transformers]",
+    "axolotl-cut-cross-entropy[transformers]",
     'deepspeed>=0.15.1 ; platform_system != "Darwin"',
     "accelerate>=0.34.2",
     "datasets>=3.1.0",
@@ -32,7 +32,7 @@ all = [
 ]
 
 dev = [
-    "cut-cross-entropy[all,test]",
+    "axolotl-cut-cross-entropy[all,test]",
     "build",
     "twine",
     "pre-commit",
@@ -41,14 +41,15 @@ dev = [
 
 
 [build-system]
-requires = ["setuptools >= 61.0", "setuptools-scm"]
+requires = ["setuptools>=64", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["cut_cross_entropy*"]
 
-[tool.setuptools.dynamic]
-version = {attr = "cut_cross_entropy.__version__"}
+[tool.setuptools_scm]
+# Version comes from the latest git tag (e.g. v0.4.0 -> 0.4.0).
+version_file = "cut_cross_entropy/_version.py"
 
 [tool.pytest.ini_options]
 minversion = "6.0"

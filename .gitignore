@@ -3,6 +3,8 @@ __pycache__
 *.pyc
 *.egg-info
 dist
+build
+cut_cross_entropy/_version.py
 
 # Log
 *.log
