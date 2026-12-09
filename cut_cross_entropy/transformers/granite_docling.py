@@ -1,4 +1,4 @@
-"""GraniteDocling CCE patch. Adapted from transformers 5.24.1."""
+"""GraniteDocling CCE patch. Adapted from transformers 5.27.0."""
 
 # Copyright (C) 2024 Apple Inc. All Rights Reserved.
 
@@ -48,8 +48,8 @@ def cce_forward_multimodal(
     cache: Optional[Cache] = None,
     inputs_embeds: Optional[torch.FloatTensor] = None,
     pixel_values: Optional[torch.FloatTensor] = None,
-    tile_fine_mask: Optional[torch.BoolTensor] = None,
     pixel_attention_mask: Optional[torch.BoolTensor] = None,
+    fine_route: Union[bool, str] = False,
     mm_encoder_outputs: Optional[dict] = None,
     labels: Optional[torch.LongTensor] = None,
     router_labels: Optional[torch.Tensor] = None,
@@ -67,8 +67,8 @@ def cce_forward_multimodal(
         cache=cache,
         inputs_embeds=inputs_embeds,
         pixel_values=pixel_values,
-        tile_fine_mask=tile_fine_mask,
         pixel_attention_mask=pixel_attention_mask,
+        fine_route=fine_route,
         mm_encoder_outputs=mm_encoder_outputs,
         use_cache=use_cache,
         return_dict=True,
