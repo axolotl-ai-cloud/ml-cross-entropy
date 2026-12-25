@@ -12,6 +12,17 @@ def softcapping(logits: torch.Tensor, softcap: float) -> torch.Tensor:
     return torch.tanh(logits / softcap) * softcap
 
 
+def _compute_unit_count(device=None) -> int:
+    """SMs on CUDA, Xe-cores on Intel GPUs."""
+    if device is None or isinstance(device, int):
+        is_xpu = not torch.cuda.is_available() and torch.xpu.is_available()
+    else:
+        is_xpu = torch.device(device).type == "xpu"
+    if is_xpu:
+        return torch.xpu.get_device_properties(device).gpu_subslice_count
+    return torch.cuda.get_device_properties(device).multi_processor_count
+
+
 def _handle_eps(filter_eps: float | str | None, dtype: torch.dtype) -> float | None:
     if filter_eps is None:
         return None
@@ -91,7 +102,7 @@ def recommend_c_grad_chunk_size(
         For vocabulary parallelism, pass the local shard size; for DDP/FSDP, pass the
         classifier size seen during the forward pass. Do not multiply by world size.
     :param hidden_size: Classifier hidden dimension.
-    :param device: CUDA device to inspect, defaulting to the current device.
+    :param device: CUDA or XPU device to inspect, defaulting to the current device.
     :param target_programs: Target number of backward GPU programs. Defaults to eight
         per SM on device. An explicit value avoids querying CUDA device properties.
     :param max_scratch_bytes: Maximum temporary fp32 classifier accumulator size,
@@ -123,7 +134,7 @@ def recommend_c_grad_chunk_size(
     if memory_tiles < 1:
         raise ValueError("max_scratch_bytes must accommodate at least one vocabulary tile")
     if target_programs is None:
-        target_programs = 8 * torch.cuda.get_device_properties(device).multi_processor_count
+        target_programs = 8 * _compute_unit_count(device)
     token_tiles = (num_tokens + block_b - 1) // block_b
     vocab_tiles = (target_programs + token_tiles - 1) // token_tiles
     occupancy_tiles = 1 << (vocab_tiles - 1).bit_length()

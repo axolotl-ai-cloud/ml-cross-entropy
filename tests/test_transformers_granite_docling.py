@@ -8,6 +8,8 @@ import torch
 
 modeling = pytest.importorskip("transformers.models.granite_docling.modeling_granite_docling")
 
+from _accelerator import DEVICE, GPU_AVAILABLE
+
 from cut_cross_entropy.transformers.granite_docling import cce_forward_multimodal  # noqa: E402
 from cut_cross_entropy.transformers.patch import cce_patch  # noqa: E402
 
@@ -17,7 +19,7 @@ needs_fine_route = pytest.mark.skipif(
     "fine_route" not in inspect.signature(STOCK_FORWARD).parameters,
     reason="transformers before 5.27 names the argument tile_fine_mask",
 )
-skip_no_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="Test requires CUDA")
+skip_no_cuda = pytest.mark.skipif(not GPU_AVAILABLE, reason="Test requires a GPU")
 
 IMAGE_TOKEN_ID = 5
 FINE_ROUTES = [False, True, "auto"]
@@ -108,8 +110,8 @@ def test_fine_route_reaches_model(fine_route):
 @skip_no_cuda
 @pytest.mark.parametrize("fine_route", [False, True])
 def test_fine_route_loss_matches_stock(fine_route):
-    model = _tiny_model().to("cuda", torch.bfloat16).train()
-    inputs = _inputs(model, fine_route, "cuda")
+    model = _tiny_model().to(DEVICE, torch.bfloat16).train()
+    inputs = _inputs(model, fine_route, DEVICE)
     labels = inputs["input_ids"].masked_fill(inputs["input_ids"] == IMAGE_TOKEN_ID, -100)
     expected = model(**inputs, labels=labels).loss
     outputs, model_kwargs = _patched_call(model, inputs, labels=labels)

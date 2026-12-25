@@ -8,6 +8,7 @@ from datetime import timedelta
 import pytest
 import torch
 import torch.distributed as dist
+from _accelerator import DEVICE, DEVICE_MODULE, DIST_BACKEND, dist_backend_available
 from torch.multiprocessing.spawn import spawn as mp_spawn
 from torch.nn.parallel import DistributedDataParallel as DDP
 
@@ -33,9 +34,9 @@ def vocabulary_parallel():
         for filtering in (None, "auto"):
             for reduce_e in (False, True):
                 torch.manual_seed(42)
-                e = (torch.randn(2, 257, 128, device="cuda", dtype=dtype) / 4).requires_grad_()
-                c = torch.randn(4099, 128, device="cuda", dtype=dtype).requires_grad_()
-                labels = torch.randint(0, 4099, (2, 257), device="cuda")
+                e = (torch.randn(2, 257, 128, device=DEVICE, dtype=dtype) / 4).requires_grad_()
+                c = torch.randn(4099, 128, device=DEVICE, dtype=dtype).requires_grad_()
+                labels = torch.randint(0, 4099, (2, 257), device=DEVICE)
                 labels[:, 7::13] = -100
                 vp = VocabParallelOptions.from_vocab(4099, reduce_e_grad=reduce_e)
                 shard = c[vp.start : vp.stop].detach().clone().requires_grad_()
@@ -109,7 +110,7 @@ class TinyModel(torch.nn.Module):
 
 def data_parallel(rank, mode, c_chunk):
     torch.manual_seed(42)
-    base = TinyModel().cuda()
+    base = TinyModel().to(DEVICE)
     candidate = copy.deepcopy(base)
     candidate.c_chunk = c_chunk
     if mode == "ddp":
@@ -132,8 +133,8 @@ def data_parallel(rank, mode, c_chunk):
         torch.manual_seed(1000 + 10 * step + rank)
         batches = [
             (
-                torch.randn(2, 257, 64, device="cuda", dtype=torch.bfloat16),
-                torch.randint(0, 4099, (2, 257), device="cuda"),
+                torch.randn(2, 257, 64, device=DEVICE, dtype=torch.bfloat16),
+                torch.randint(0, 4099, (2, 257), device=DEVICE),
             )
             for _ in range(2)
         ]
@@ -176,11 +177,11 @@ def data_parallel(rank, mode, c_chunk):
 
 
 def _run_distributed(rank: int, world_size: int, port: int, mode: str):
-    torch.cuda.set_device(rank)
+    DEVICE_MODULE.set_device(rank)
     torch.set_num_threads(2)
     torch.backends.cuda.matmul.allow_tf32 = False
     dist.init_process_group(
-        "nccl",
+        DIST_BACKEND,
         init_method=f"tcp://127.0.0.1:{port}",
         rank=rank,
         world_size=world_size,
@@ -195,8 +196,8 @@ def _run_distributed(rank: int, world_size: int, port: int, mode: str):
         dist.destroy_process_group()
 
 
-@pytest.mark.skipif(torch.cuda.device_count() < 2, reason="Test requires two CUDA devices")
-@pytest.mark.skipif(not dist.is_nccl_available(), reason="Test requires NCCL")
+@pytest.mark.skipif(DEVICE_MODULE.device_count() < 2, reason="Test requires two CUDA devices")
+@pytest.mark.skipif(not dist_backend_available(), reason="Test requires NCCL or XCCL")
 @pytest.mark.parametrize("mode", ["vocab_parallel", "ddp", "fsdp2"])
 def test_chunked_distributed(mode: str):
     if mode == "fsdp2":

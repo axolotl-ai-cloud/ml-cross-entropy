@@ -3,11 +3,12 @@
 import pytest
 import torch
 import torch.nn.functional as F
+from _accelerator import DEVICE, DEVICE_MODULE, GPU_AVAILABLE
 
 from cut_cross_entropy import linear_cross_entropy
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="Test requires CUDA")
+@pytest.mark.skipif(not GPU_AVAILABLE, reason="Test requires a GPU")
 @pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
 @pytest.mark.parametrize("filter_eps", [None, "auto"])
 @pytest.mark.parametrize("storage_offset", [0, 1])
@@ -26,12 +27,12 @@ def test_chunked_memory_boundaries(
 ):
     torch.manual_seed(42)
     torch.set_float32_matmul_precision("highest")
-    e_storage = torch.randn(tokens * hidden + storage_offset, device="cuda", dtype=dtype)
-    c_storage = torch.randn(vocab * hidden + storage_offset, device="cuda", dtype=dtype)
+    e_storage = torch.randn(tokens * hidden + storage_offset, device=DEVICE, dtype=dtype)
+    c_storage = torch.randn(vocab * hidden + storage_offset, device=DEVICE, dtype=dtype)
     e_storage.div_(hidden**0.5)
     e = e_storage[storage_offset:].view(tokens, hidden).requires_grad_()
     c = c_storage[storage_offset:].view(vocab, hidden).requires_grad_()
-    targets = torch.randint(0, vocab, (tokens + storage_offset,), device="cuda")[storage_offset:]
+    targets = torch.randint(0, vocab, (tokens + storage_offset,), device=DEVICE)[storage_offset:]
     targets[-1] = vocab - 1
     original_e, original_c, original_targets = (
         e.detach().clone(),
@@ -49,7 +50,7 @@ def test_chunked_memory_boundaries(
         c_grad_chunk_size=chunk_size,
     )
     gradients = torch.autograd.grad(loss, (e, c))
-    torch.cuda.synchronize()
+    DEVICE_MODULE.synchronize()
 
     ef, cf = original_e.float().requires_grad_(), original_c.float().requires_grad_()
     expected_loss = F.cross_entropy(F.linear(ef, cf), targets)
