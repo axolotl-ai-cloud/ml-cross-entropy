@@ -6,6 +6,7 @@ from datetime import timedelta
 import pytest
 import torch
 import torch.distributed as dist
+from _accelerator import DEVICE, DEVICE_MODULE, DIST_BACKEND, dist_backend_available
 from torch.multiprocessing.spawn import spawn as mp_spawn
 
 pytest.importorskip("peft")
@@ -15,7 +16,7 @@ ROW_MAP = {0: "a", 1: None, 2: "b"}
 
 def _rank_ids(rank):
     # rank 1 never selects "b": its lora_A / lora_B forwards must still run in step
-    return torch.tensor([2, 1, 0] if rank == 0 else [0, 1, 0], device="cuda")
+    return torch.tensor([2, 1, 0] if rank == 0 else [0, 1, 0], device=DEVICE)
 
 
 def _worker(rank, world_size, port, mode):
@@ -32,9 +33,9 @@ def _worker(rank, world_size, port, mode):
 
     from cut_cross_entropy.transformers.utils import apply_lce_lm_head
 
-    torch.cuda.set_device(rank)
+    DEVICE_MODULE.set_device(rank)
     dist.init_process_group(
-        "nccl",
+        DIST_BACKEND,
         init_method=f"tcp://127.0.0.1:{port}",
         rank=rank,
         world_size=world_size,
@@ -103,8 +104,8 @@ def _worker(rank, world_size, port, mode):
         dist.destroy_process_group()
 
 
-@pytest.mark.skipif(torch.cuda.device_count() < 2, reason="Test requires two CUDA devices")
-@pytest.mark.skipif(not dist.is_nccl_available(), reason="Test requires NCCL")
+@pytest.mark.skipif(DEVICE_MODULE.device_count() < 2, reason="Test requires two CUDA devices")
+@pytest.mark.skipif(not dist_backend_available(), reason="Test requires NCCL or XCCL")
 @pytest.mark.parametrize("mode", ["ddp", "fsdp2"])
 def test_routed_lora_distributed(mode):
     if mode == "fsdp2":

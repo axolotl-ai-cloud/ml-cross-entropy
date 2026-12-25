@@ -2,6 +2,7 @@
 
 import pytest
 import torch
+from _accelerator import DEVICE, GPU_AVAILABLE
 
 from cut_cross_entropy import LinearCrossEntropy, linear_cross_entropy, recommend_c_grad_chunk_size
 
@@ -36,17 +37,17 @@ def test_recommended_chunk_memory_bound(tokens, hidden):
     assert chunk * hidden * 4 <= 1 << 30
 
 
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="Test requires CUDA")
+@pytest.mark.skipif(not GPU_AVAILABLE, reason="Test requires a GPU")
 @pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
 @pytest.mark.parametrize("filter_eps", [None, "auto"])
 def test_recommended_chunk_gradients(dtype, filter_eps):
     torch.manual_seed(42)
-    e = (torch.randn(1, 513, 128, device="cuda", dtype=dtype) / 8).requires_grad_()
-    labels = torch.zeros((1, 513), device="cuda", dtype=torch.long)
+    e = (torch.randn(1, 513, 128, device=DEVICE, dtype=dtype) / 8).requires_grad_()
+    labels = torch.zeros((1, 513), device=DEVICE, dtype=torch.long)
     labels[:, 7::13] = -100
     valid_tokens = (labels[:, 1:] != -100).count_nonzero().item()
     selected = recommend_c_grad_chunk_size(valid_tokens, 1 << 24, 128, device=e.device)
-    c = torch.randn(selected + 1, 128, device="cuda", dtype=dtype).requires_grad_()
+    c = torch.randn(selected + 1, 128, device=DEVICE, dtype=dtype).requires_grad_()
     labels[:, -1] = selected
     module = LinearCrossEntropy(
         shift=1,
@@ -73,6 +74,20 @@ def test_recommended_chunk_gradients(dtype, filter_eps):
     for actual, reference in zip(gradients, expected_gradients, strict=True):
         assert torch.isfinite(actual).all()
         assert (actual.float() - reference.float()).norm() / reference.float().norm() < 0.003
+
+
+@pytest.fixture(autouse=True)
+def _cuda_backward_blocks(monkeypatch):
+    """The expected sizes assume the CUDA backward blocks; pin them on every backend."""
+    from triton import Config
+
+    import cut_cross_entropy.tl_autotune as tl_autotune
+
+    monkeypatch.setattr(
+        tl_autotune,
+        "_cce_backward_best_config",
+        lambda: Config(dict(BLOCK_B=128, BLOCK_V=128, BLOCK_D=32), num_warps=4, num_stages=4),
+    )
 
 
 def test_device_target_programs(monkeypatch):

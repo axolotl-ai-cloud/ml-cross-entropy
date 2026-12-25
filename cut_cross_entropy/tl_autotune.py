@@ -457,7 +457,15 @@ def _heuristics_from_config(config: Config) -> Callable[..., autotuner.Heuristic
     return triton.heuristics({k: (lambda args, _v=v: _v) for k, v in config.all_kwargs().items()})
 
 
+@functools.cache
+def _is_xpu() -> bool:
+    return not torch.cuda.is_available() and torch.xpu.is_available()
+
+
 def _cce_forward_best_config() -> Config:
+    if _is_xpu():
+        # measured on Intel Arc Pro B60: 3.9x faster than the CUDA config below
+        return Config(dict(BLOCK_B=128, BLOCK_V=128, BLOCK_D=64), num_warps=16, num_stages=2)
     return Config(dict(BLOCK_B=256, BLOCK_V=128, BLOCK_D=32), num_warps=8, num_stages=3)
 
 
@@ -487,6 +495,9 @@ def _bw_total_store_fn(B, V, D, dtsize, num_cta_b, num_cta_v):
 
 
 def _cce_backward_best_config() -> Config:
+    if _is_xpu():
+        # measured on Intel Arc Pro B60: about 8x faster than the CUDA config below
+        return Config(dict(BLOCK_B=64, BLOCK_V=128, BLOCK_D=32), num_warps=16, num_stages=2)
     return Config(dict(BLOCK_B=128, BLOCK_V=128, BLOCK_D=32), num_warps=4, num_stages=4)
 
 

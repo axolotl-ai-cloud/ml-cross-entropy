@@ -3,10 +3,11 @@
 import pytest
 import torch
 import torch.nn.functional as F
+from _accelerator import DEVICE, GPU_AVAILABLE
 
 from cut_cross_entropy import LinearCrossEntropy, linear_cross_entropy
 
-skip_no_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="Test requires CUDA")
+skip_no_cuda = pytest.mark.skipif(not GPU_AVAILABLE, reason="Test requires a GPU")
 
 
 @skip_no_cuda
@@ -17,10 +18,10 @@ skip_no_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="Test re
 def test_chunked_gradients(dtype, filter_eps, reduction, with_extras):
     torch.manual_seed(42)
     torch.set_float32_matmul_precision("highest")
-    e = (torch.randn(2, 129, 123, device="cuda", dtype=dtype) / 4).requires_grad_()
-    c = torch.randn(1025, 123, device="cuda", dtype=dtype).requires_grad_()
-    bias = torch.randn(1025, device="cuda", dtype=dtype).requires_grad_() if with_extras else None
-    targets = torch.randint(0, 1025, (2, 129), device="cuda")
+    e = (torch.randn(2, 129, 123, device=DEVICE, dtype=dtype) / 4).requires_grad_()
+    c = torch.randn(1025, 123, device=DEVICE, dtype=dtype).requires_grad_()
+    bias = torch.randn(1025, device=DEVICE, dtype=dtype).requires_grad_() if with_extras else None
+    targets = torch.randint(0, 1025, (2, 129), device=DEVICE)
     if with_extras:
         targets[:, 7::11] = -100
     softcap = 20.0 if with_extras else None
@@ -84,9 +85,9 @@ def test_invalid_chunk_size(chunk):
 )
 def test_chunked_partial_and_accumulated_gradients(train_embedding, train_classifier):
     torch.manual_seed(42)
-    e = torch.randn(257, 128, device="cuda", dtype=torch.bfloat16).requires_grad_(train_embedding)
-    c = torch.randn(1025, 128, device="cuda", dtype=torch.bfloat16).requires_grad_(train_classifier)
-    targets = torch.randint(0, 1025, (257,), device="cuda")
+    e = torch.randn(257, 128, device=DEVICE, dtype=torch.bfloat16).requires_grad_(train_embedding)
+    c = torch.randn(1025, 128, device=DEVICE, dtype=torch.bfloat16).requires_grad_(train_classifier)
+    targets = torch.randint(0, 1025, (257,), device=DEVICE)
     inputs = [t for t in (e, c) if t.requires_grad]
     loss = linear_cross_entropy(e, c, targets, accum_e_fp32=True, accum_c_fp32=True)
     expected = torch.autograd.grad(loss, inputs)
@@ -121,10 +122,10 @@ def test_chunking_requirements(requirement, monkeypatch):
 def test_chunked_noncontiguous_classifier(filter_eps):
     """The scratch buffer has its own strides, so any classifier layout is supported."""
     torch.manual_seed(42)
-    e = (torch.randn(257, 128, device="cuda", dtype=torch.bfloat16) / 4).requires_grad_()
-    c = torch.randn(128, 1025, device="cuda", dtype=torch.bfloat16).T.detach().requires_grad_()
+    e = (torch.randn(257, 128, device=DEVICE, dtype=torch.bfloat16) / 4).requires_grad_()
+    c = torch.randn(128, 1025, device=DEVICE, dtype=torch.bfloat16).T.detach().requires_grad_()
     assert not c.is_contiguous()
-    targets = torch.randint(0, 1025, (257,), device="cuda")
+    targets = torch.randint(0, 1025, (257,), device=DEVICE)
     kwargs = dict(accum_e_fp32=True, accum_c_fp32=True, filter_eps=filter_eps)
     expected = torch.autograd.grad(linear_cross_entropy(e, c, targets, **kwargs), (e, c))
     actual = torch.autograd.grad(
@@ -147,9 +148,9 @@ def test_torch_compile_rejects_chunking():
 @pytest.mark.parametrize("chunk_size", [128, 512, 1024])
 def test_module_chunking(chunk_size):
     torch.manual_seed(42)
-    e = torch.randn(128, 128, device="cuda", dtype=torch.bfloat16).requires_grad_()
-    c = torch.randn(512, 128, device="cuda", dtype=torch.bfloat16).requires_grad_()
-    targets = torch.randint(0, 512, (128,), device="cuda")
+    e = torch.randn(128, 128, device=DEVICE, dtype=torch.bfloat16).requires_grad_()
+    c = torch.randn(512, 128, device=DEVICE, dtype=torch.bfloat16).requires_grad_()
+    targets = torch.randint(0, 512, (128,), device=DEVICE)
     module = LinearCrossEntropy(accum_e_fp32=True, accum_c_fp32=True, c_grad_chunk_size=chunk_size)
     loss = module(e, c, targets)
     grads = torch.autograd.grad(loss, (e, c))

@@ -4,11 +4,12 @@ import inspect
 
 import pytest
 import torch
+from _accelerator import DEVICE, GPU_AVAILABLE
 
 from cut_cross_entropy.transformers.patch import cce_patch
 from cut_cross_entropy.transformers.utils import PatchOptions, apply_lce
 
-skip_no_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="Test requires CUDA")
+skip_no_cuda = pytest.mark.skipif(not GPU_AVAILABLE, reason="Test requires a GPU")
 
 
 def _opts(**overrides) -> PatchOptions:
@@ -74,9 +75,9 @@ def test_cce_patch_rejects_torch_compile_chunking():
 @skip_no_cuda
 def test_apply_lce_chunk_matches_full():
     torch.manual_seed(0)
-    e = (torch.randn(2, 129, 128, device="cuda", dtype=torch.bfloat16) / 4).requires_grad_()
-    c = torch.randn(1025, 128, device="cuda", dtype=torch.bfloat16).requires_grad_()
-    labels = torch.randint(0, 1025, (2, 129), device="cuda")
+    e = (torch.randn(2, 129, 128, device=DEVICE, dtype=torch.bfloat16) / 4).requires_grad_()
+    c = torch.randn(1025, 128, device=DEVICE, dtype=torch.bfloat16).requires_grad_()
+    labels = torch.randint(0, 1025, (2, 129), device=DEVICE)
     labels[:, 7::11] = -100
 
     def run(opts):

@@ -2,12 +2,13 @@
 
 import pytest
 import torch
+from _accelerator import DEVICE, GPU_AVAILABLE
 
 from cut_cross_entropy import linear_cross_entropy
 from cut_cross_entropy.constants import IGNORE_INDEX
 from cut_cross_entropy.utils import softcapping
 
-skip_no_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="Test requires CUDA")
+skip_no_cuda = pytest.mark.skipif(not GPU_AVAILABLE, reason="Test requires a GPU")
 
 
 def _rel(a, b):
@@ -17,12 +18,12 @@ def _rel(a, b):
 def _inputs(shape, d2, dtype, has_bias, invalids, c_requires_grad):
     torch.manual_seed(0)
     N, V, D = shape
-    e = (torch.randn(4, N // 4, D, device="cuda", dtype=dtype) / 4).requires_grad_()
-    c = torch.randn(V, D, device="cuda", dtype=dtype).requires_grad_(c_requires_grad)
-    e2 = (torch.randn(4, N // 4, d2, device="cuda", dtype=dtype) / 4).requires_grad_()
-    c2 = (torch.randn(V, d2, device="cuda", dtype=dtype) / 4).requires_grad_()
-    bias = (torch.randn(V, device="cuda", dtype=dtype) / 4).requires_grad_() if has_bias else None
-    targets = torch.randint(0, V, (4, N // 4), device="cuda")
+    e = (torch.randn(4, N // 4, D, device=DEVICE, dtype=dtype) / 4).requires_grad_()
+    c = torch.randn(V, D, device=DEVICE, dtype=dtype).requires_grad_(c_requires_grad)
+    e2 = (torch.randn(4, N // 4, d2, device=DEVICE, dtype=dtype) / 4).requires_grad_()
+    c2 = (torch.randn(V, d2, device=DEVICE, dtype=dtype) / 4).requires_grad_()
+    bias = (torch.randn(V, device=DEVICE, dtype=dtype) / 4).requires_grad_() if has_bias else None
+    targets = torch.randint(0, V, (4, N // 4), device=DEVICE)
     if invalids:
         targets[:, 3::7] = IGNORE_INDEX
     return e, c, e2, c2, bias, targets
@@ -158,9 +159,9 @@ def test_frozen_c_gets_no_classifier_gradient_buffer():
     from cut_cross_entropy.cce_backward import cce_backward_kernel
 
     e, c, e2, c2, bias, targets = _inputs((256, 507, 128), 8, torch.bfloat16, False, False, False)
-    lse = torch.zeros(e.numel() // e.size(-1), device="cuda")
+    lse = torch.zeros(e.numel() // e.size(-1), device=DEVICE)
     de, dc, dbias, de2, dc2 = cce_backward_kernel(
-        do=torch.ones((), device="cuda"),
+        do=torch.ones((), device=DEVICE),
         e=e.flatten(0, -2),
         c=c,
         bias=None,
@@ -200,18 +201,18 @@ def test_tiny_shapes_backward_compiles_and_matches(d2, has_bias, labels_case, re
         pytest.skip("mean over zero supervised tokens is undefined")
     torch.manual_seed(17)
     B, D, V = 5, 5, 11
-    e = torch.randn(1, B, D, device="cuda", dtype=torch.bfloat16).requires_grad_()
-    c = torch.randn(V, D, device="cuda", dtype=torch.bfloat16)
-    e2 = torch.randn(1, B, d2, device="cuda", dtype=torch.bfloat16).requires_grad_()
-    c2 = torch.randn(V, d2, device="cuda", dtype=torch.bfloat16).requires_grad_()
+    e = torch.randn(1, B, D, device=DEVICE, dtype=torch.bfloat16).requires_grad_()
+    c = torch.randn(V, D, device=DEVICE, dtype=torch.bfloat16)
+    e2 = torch.randn(1, B, d2, device=DEVICE, dtype=torch.bfloat16).requires_grad_()
+    c2 = torch.randn(V, d2, device=DEVICE, dtype=torch.bfloat16).requires_grad_()
     bias = (
-        torch.randn(V, device="cuda", dtype=torch.bfloat16).requires_grad_() if has_bias else None
+        torch.randn(V, device=DEVICE, dtype=torch.bfloat16).requires_grad_() if has_bias else None
     )
-    labels = torch.full((1, B), IGNORE_INDEX, device="cuda", dtype=torch.long)
+    labels = torch.full((1, B), IGNORE_INDEX, device=DEVICE, dtype=torch.long)
     if labels_case == "one_valid":
         labels[0, 2] = 3
     elif labels_case == "all_valid":
-        labels = torch.randint(0, V, (1, B), device="cuda")
+        labels = torch.randint(0, V, (1, B), device=DEVICE)
 
     ref = _reference(e, c, e2, c2, bias, labels, None, False, reduction)
     ref.sum().backward()

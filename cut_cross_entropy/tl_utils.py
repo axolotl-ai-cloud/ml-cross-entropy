@@ -1,11 +1,10 @@
 # Copyright (C) 2024 Apple Inc. All Rights Reserved.
 import functools
 
+import packaging.version
 import triton
 import triton.language as tl
 from triton.language.extra import libdevice as tl_libdevice
-
-from cut_cross_entropy.utils import is_package_greater_or_equal
 
 
 @triton.jit
@@ -96,4 +95,5 @@ def b_bin_fn(b: int) -> int:
 
 @functools.cache
 def is_triton_greater_or_equal_3_2_0() -> bool:
-    return is_package_greater_or_equal("triton", "3.2.0")
+    # the module's version, not package metadata: Intel's build is distributed as triton-xpu
+    return packaging.version.parse(triton.__version__) >= packaging.version.parse("3.2.0")

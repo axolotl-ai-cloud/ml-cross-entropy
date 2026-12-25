@@ -4,12 +4,13 @@ import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from _accelerator import DEVICE, GPU_AVAILABLE
 
 from cut_cross_entropy.transformers.utils import PatchOptions, apply_lce_lm_head
 
 pytest.importorskip("peft")
 
-skip_no_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="Test requires CUDA")
+skip_no_cuda = pytest.mark.skipif(not GPU_AVAILABLE, reason="Test requires a GPU")
 
 D, V = 96, 700
 RANKS = {"a": 8, "b": 4}
@@ -33,7 +34,7 @@ def _opts(**overrides) -> PatchOptions:
 class _Head(nn.Module):
     def __init__(self, bias):
         super().__init__()
-        self.lm_head = nn.Linear(D, V, bias=bias, device="cuda", dtype=torch.bfloat16)
+        self.lm_head = nn.Linear(D, V, bias=bias, device=DEVICE, dtype=torch.bfloat16)
 
 
 def make_head(bias=False, lora_bias=False, dropout=0.0, use_dora=False, seed=1):
@@ -69,8 +70,8 @@ def make_head(bias=False, lora_bias=False, dropout=0.0, use_dora=False, seed=1):
 
 def make_inputs(B=3, S=33, seed=0, ignore=True):
     torch.manual_seed(seed)
-    e = (torch.randn(B, S, D, device="cuda", dtype=torch.bfloat16) / 4).requires_grad_()
-    labels = torch.randint(0, V, (B, S), device="cuda")
+    e = (torch.randn(B, S, D, device=DEVICE, dtype=torch.bfloat16) / 4).requires_grad_()
+    labels = torch.randint(0, V, (B, S), device=DEVICE)
     if ignore:
         labels[:, 4::9] = -100
         labels[0, -3:] = -100
@@ -174,7 +175,7 @@ ROW_MAP = {0: "a", 1: None, 2: "b"}
 def test_row_routing_mixed_ranks_and_base_only(reduction):
     head = make_head()
     e, labels = make_inputs()
-    ids = torch.tensor([2, 1, 0], device="cuda")
+    ids = torch.tensor([2, 1, 0], device=DEVICE)
     assert_parity(head, e, labels, ids, ROW_MAP, reduction=reduction)
 
 
@@ -183,7 +184,7 @@ def test_token_routing_follows_source_position():
     head = make_head()
     e, labels = make_inputs()
     torch.manual_seed(3)
-    ids = torch.randint(0, 3, e.shape[:-1], device="cuda")
+    ids = torch.randint(0, 3, e.shape[:-1], device=DEVICE)
     assert_parity(head, e, labels, ids, ROW_MAP)
 
 
@@ -192,7 +193,7 @@ def test_token_routing_causal_boundary():
     """Adapter switches at position t: the loss for target t+1 uses the adapter of source t."""
     head = make_head()
     e, labels = make_inputs(B=1, S=16, ignore=False)
-    ids = torch.zeros(1, 16, dtype=torch.long, device="cuda")
+    ids = torch.zeros(1, 16, dtype=torch.long, device=DEVICE)
     ids[0, 8:] = 2
     loss, ref = assert_parity(head, e, labels, ids, ROW_MAP, reduction="none")
     wrong_ref = reference_loss(head, e, labels, torch.roll(ids, 1, dims=1), ROW_MAP, "none")
@@ -203,8 +204,8 @@ def test_token_routing_causal_boundary():
 def test_permuted_batch_permutes_per_row_loss():
     head = make_head()
     e, labels = make_inputs()
-    ids = torch.tensor([2, 1, 0], device="cuda")
-    perm = torch.tensor([1, 2, 0], device="cuda")
+    ids = torch.tensor([2, 1, 0], device=DEVICE)
+    perm = torch.tensor([1, 2, 0], device=DEVICE)
     loss = apply_lce_lm_head(
         e, head, labels, _opts(reduction="none"), adapter_ids=ids, adapter_map=ROW_MAP
     )
@@ -225,7 +226,7 @@ def test_ignored_labels_keep_ids_valid_and_normalisation():
     head = make_head()
     e, labels = make_inputs()
     labels[1] = -100  # a whole base-only row ignored
-    ids = torch.tensor([2, 1, 0], device="cuda")
+    ids = torch.tensor([2, 1, 0], device=DEVICE)
     assert_parity(head, e, labels, ids, ROW_MAP, reduction="mean")
     n = int((labels[:, 1:] != -100).sum())
     assert_parity(head, e, labels, ids, ROW_MAP, reduction="mean", num_items_in_batch=n * 2)
@@ -235,7 +236,7 @@ def test_ignored_labels_keep_ids_valid_and_normalisation():
 def test_locally_absent_adapter_still_participates():
     head = make_head()
     e, labels = make_inputs()
-    ids = torch.tensor([0, 1, 0], device="cuda")  # "b" is mapped but never selected
+    ids = torch.tensor([0, 1, 0], device=DEVICE)  # "b" is mapped but never selected
     assert_parity(head, e, labels, ids, ROW_MAP)
     assert head.lora_B["b"].weight.grad is not None
 
@@ -244,7 +245,7 @@ def test_locally_absent_adapter_still_participates():
 def test_all_base_only_rows():
     head = make_head()
     e, labels = make_inputs()
-    ids = torch.ones(3, dtype=torch.long, device="cuda")
+    ids = torch.ones(3, dtype=torch.long, device=DEVICE)
     assert_parity(head, e, labels, ids, ROW_MAP)
 
 
@@ -252,7 +253,7 @@ def test_all_base_only_rows():
 def test_shift_labels_no_double_shift():
     head = make_head()
     e, labels = make_inputs()
-    ids = torch.tensor([2, 1, 0], device="cuda")
+    ids = torch.tensor([2, 1, 0], device=DEVICE)
     ref = apply_lce_lm_head(
         e, head, labels, _opts(reduction="none"), adapter_ids=ids, adapter_map=ROW_MAP
     )
@@ -273,7 +274,7 @@ def test_routed_lora_bias_and_base_bias():
     head = make_head(bias=True, lora_bias=True)
     e, labels = make_inputs()
     torch.manual_seed(5)
-    ids = torch.randint(0, 3, e.shape[:-1], device="cuda")
+    ids = torch.randint(0, 3, e.shape[:-1], device=DEVICE)
     assert_parity(head, e, labels, ids, ROW_MAP)
 
 
@@ -281,7 +282,7 @@ def test_routed_lora_bias_and_base_bias():
 def test_routed_dropout_eval_matches_and_train_runs():
     head = make_head(dropout=0.5)
     e, labels = make_inputs()
-    ids = torch.tensor([2, 1, 0], device="cuda")
+    ids = torch.tensor([2, 1, 0], device=DEVICE)
     head.eval()
     assert_parity(head, e, labels, ids, ROW_MAP)
     head.train()
@@ -297,13 +298,13 @@ def test_routed_dropout_eval_matches_and_train_runs():
 def test_routing_does_not_touch_active_adapters_or_default_path():
     head = make_head()
     e, labels = make_inputs()
-    ids = torch.tensor([2, 2, 2], device="cuda")
+    ids = torch.tensor([2, 2, 2], device=DEVICE)
     before = list(head.active_adapters)
     apply_lce_lm_head(e, head, labels, _opts(), adapter_ids=ids, adapter_map=ROW_MAP)
     assert list(head.active_adapters) == before == ["a"]
     # without routing, the active adapter ("a") applies everywhere as before
     plain = apply_lce_lm_head(e, head, labels, _opts())
-    ref = reference_loss(head, e, labels, torch.zeros(3, dtype=torch.long, device="cuda"), {0: "a"})
+    ref = reference_loss(head, e, labels, torch.zeros(3, dtype=torch.long, device=DEVICE), {0: "a"})
     assert rel(plain, ref) < 2e-2
 
 
@@ -323,14 +324,16 @@ def test_rejects_bad_routing(ids, adapter_map, match):
     head = make_head()
     e, labels = make_inputs()
     with pytest.raises(ValueError, match=match):
-        apply_lce_lm_head(e, head, labels, _opts(), adapter_ids=ids.cuda(), adapter_map=adapter_map)
+        apply_lce_lm_head(
+            e, head, labels, _opts(), adapter_ids=ids.to(DEVICE), adapter_map=adapter_map
+        )
 
 
 @skip_no_cuda
 def test_rejects_partial_args_merged_dora_and_plain_head():
     head = make_head()
     e, labels = make_inputs()
-    ids = torch.zeros(3, dtype=torch.long, device="cuda")
+    ids = torch.zeros(3, dtype=torch.long, device=DEVICE)
     with pytest.raises(ValueError, match="together"):
         apply_lce_lm_head(e, head, labels, _opts(), adapter_ids=ids)
     with pytest.raises(ValueError, match="together"):
@@ -339,7 +342,7 @@ def test_rejects_partial_args_merged_dora_and_plain_head():
     with pytest.raises(ValueError, match="unmerged"):
         apply_lce_lm_head(e, head, labels, _opts(), adapter_ids=ids, adapter_map=ROW_MAP)
     head.unmerge()
-    plain = nn.Linear(D, V, device="cuda", dtype=torch.bfloat16)
+    plain = nn.Linear(D, V, device=DEVICE, dtype=torch.bfloat16)
     with pytest.raises(ValueError, match="PEFT LoRA"):
         apply_lce_lm_head(e, plain, labels, _opts(), adapter_ids=ids, adapter_map=ROW_MAP)
     dora = make_head(use_dora=True)

@@ -5,6 +5,7 @@ import socket
 import pytest
 import torch
 import torch.distributed
+from _accelerator import DEVICE, DEVICE_MODULE, DIST_BACKEND, GPU_AVAILABLE
 from torch.multiprocessing.spawn import spawn as mp_spawn
 
 from cut_cross_entropy import VocabParallelOptions, linear_cross_entropy
@@ -34,13 +35,13 @@ def _target_fn_test_vp(
 ):
     device = (
         torch.device("cpu")
-        if not torch.cuda.is_available()
-        else torch.device("cuda", rank % torch.cuda.device_count())
+        if not GPU_AVAILABLE
+        else torch.device(DEVICE, rank % DEVICE_MODULE.device_count())
     )
 
-    if device.type == "cuda":
-        torch.cuda.set_device(device)
-        backend = "cpu:gloo,cuda:nccl"
+    if device.type == DEVICE:
+        DEVICE_MODULE.set_device(device)
+        backend = f"cpu:gloo,{DEVICE}:{DIST_BACKEND}"
     else:
         backend = "gloo"
 
@@ -111,8 +112,8 @@ def _target_fn_test_vp(
 def test_vocab_parallel(
     impl: str, dtype: torch.dtype, error_tol: float, nprocs: int, invalids: bool
 ):
-    if impl == "cce" and not torch.cuda.is_available():
-        pytest.skip("Testing vocab parallel CCE requires cuda")
+    if impl == "cce" and not GPU_AVAILABLE:
+        pytest.skip("Testing vocab parallel CCE requires a GPU")
 
     mp_spawn(
         _target_fn_test_vp,

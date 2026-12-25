@@ -6,12 +6,13 @@ import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from _accelerator import DEVICE, GPU_AVAILABLE
 
 from cut_cross_entropy.transformers.utils import PatchOptions, apply_lce, apply_lce_lm_head
 
 peft = pytest.importorskip("peft")
 
-skip_no_cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="Test requires CUDA")
+skip_no_cuda = pytest.mark.skipif(not GPU_AVAILABLE, reason="Test requires a GPU")
 
 D, V, R = 128, 1000, 8
 
@@ -33,8 +34,8 @@ def _opts(**overrides) -> PatchOptions:
 
 def _inputs(seed=0):
     torch.manual_seed(seed)
-    e = (torch.randn(2, 65, D, device="cuda", dtype=torch.bfloat16) / 4).requires_grad_()
-    labels = torch.randint(0, V, (2, 65), device="cuda")
+    e = (torch.randn(2, 65, D, device=DEVICE, dtype=torch.bfloat16) / 4).requires_grad_()
+    labels = torch.randint(0, V, (2, 65), device=DEVICE)
     labels[:, 5::11] = -100
     return e, labels
 
@@ -42,7 +43,7 @@ def _inputs(seed=0):
 class _Head(nn.Module):
     def __init__(self, bias):
         super().__init__()
-        self.lm_head = nn.Linear(D, V, bias=bias, device="cuda", dtype=torch.bfloat16)
+        self.lm_head = nn.Linear(D, V, bias=bias, device=DEVICE, dtype=torch.bfloat16)
 
 
 def _lora_head(bias=False, dropout=0.0, use_dora=False, lora_bias=False, adapters=("default",)):
@@ -170,7 +171,7 @@ def test_merged_and_disabled_adapters_use_effective_weight():
 @skip_no_cuda
 def test_plain_linear_threads_bias():
     torch.manual_seed(2)
-    head = nn.Linear(D, V, bias=True, device="cuda", dtype=torch.bfloat16)
+    head = nn.Linear(D, V, bias=True, device=DEVICE, dtype=torch.bfloat16)
     e, labels = _inputs()
     loss = apply_lce_lm_head(e, head, labels, _opts())
     expected = apply_lce(e, head.weight, labels, _opts(), bias=head.bias)
@@ -218,11 +219,11 @@ def test_patched_llama_trains_lm_head_lora():
         num_key_value_heads=4,
     )
     torch.manual_seed(0)
-    model = transformers.LlamaForCausalLM(cfg).to("cuda", torch.bfloat16)
+    model = transformers.LlamaForCausalLM(cfg).to(DEVICE, torch.bfloat16)
     lora_cfg = LoraConfig(
         r=8, lora_alpha=16, lora_dropout=0.0, target_modules=["q_proj", "lm_head"]
     )
-    ids = torch.randint(0, 512, (2, 16), device="cuda")
+    ids = torch.randint(0, 512, (2, 16), device=DEVICE)
 
     ref_model = get_peft_model(model, lora_cfg)
     lm_head = ref_model.base_model.model.lm_head
